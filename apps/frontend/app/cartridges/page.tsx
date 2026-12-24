@@ -15,7 +15,7 @@ import {
 import { IconButton } from "@/components/IconButton";
 import { SidePanel } from "@/components/SidePanel";
 import { EmptyRow, Message, PageHeader } from "@/components/Ui";
-import { compactBody, deleteJson, downloadApiBlob, fetchJson, patchJson, postJson } from "@/lib/api";
+import { compactBody, deleteJson, downloadApiBlob, fetchAllPages, fetchJson, patchJson, postJson } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { demoReadOnlyMessage, isDemoMode } from "@/lib/demoMode";
 import { useI18n } from "@/lib/i18n";
@@ -203,12 +203,12 @@ export default function CartridgesPage() {
     try {
       const [stockData, modelData, printerData, printerModelData, locationData, orgData, branchData] = await Promise.all([
         fetchJson<CartridgeStock[]>("/api/cartridge-stock"),
-        fetchJson<CartridgeModel[]>("/api/cartridge-models?limit=500"),
-        fetchJson<Printer[]>("/api/printers?limit=500"),
-        fetchJson<PrinterModel[]>("/api/printer-models?limit=500"),
-        fetchJson<Location[]>("/api/locations?limit=500"),
-        fetchJson<Organization[]>("/api/organizations?limit=500"),
-        fetchJson<Branch[]>("/api/branches?limit=500"),
+        fetchAllPages<CartridgeModel>("/api/cartridge-models"),
+        fetchAllPages<Printer>("/api/printers"),
+        fetchAllPages<PrinterModel>("/api/printer-models"),
+        fetchAllPages<Location>("/api/locations"),
+        fetchAllPages<Organization>("/api/organizations"),
+        fetchAllPages<Branch>("/api/branches"),
       ]);
       setStock(stockData);
       setModels(modelData);

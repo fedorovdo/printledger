@@ -28,6 +28,30 @@ Admin-only:
 
 ## Core Directories
 
+### Pagination
+
+The six directory lists below and `GET /api/cartridge-transactions` return arrays.
+The default limit is 100 and the maximum is 500. Existing `offset` and `limit`
+requests still work. For a multi-page read, start with `?limit=500` and use the
+last row of each full page to request the next one. Stop on a short or empty page.
+
+- Directories are ordered by ascending immutable ID. Send `after_id` with the
+  last ID. The next page contains only IDs strictly greater than that value.
+- Transactions are ordered by descending `(created_at, id)`. Send both
+  `before_created_at` and `before_id` from the last row. Keep the timestamp
+  exactly as returned, including its timezone and fractional seconds. Repeat
+  the same filters on every request.
+- Combining a cursor with a nonzero offset or supplying only half of a
+  transaction cursor returns HTTP 422.
+
+Each request reads the data committed at query time. This is a live traversal,
+without snapshot isolation. Inserts in the already traversed range appear on
+the next refresh. Inserts in the unread range may appear during the current
+traversal. Deleted rows can remain in earlier pages and disappear from later
+ones. Deleting the cursor row itself does not move the boundary. With fixed
+filters and immutable ordering keys, surviving unchanged rows appear once.
+Legacy offset requests can still skip or repeat rows when earlier rows change.
+
 Organizations:
 
 - `GET /api/organizations`

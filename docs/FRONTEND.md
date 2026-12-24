@@ -53,3 +53,18 @@ The dashboard includes cartridge usage analytics for purchasing planning.
 - The current analytics view can be exported to CSV for Excel.
 
 Usage is calculated from `install` and `write_off` transactions. Returns, stock-in, and corrections are not counted as usage.
+
+## Operation history and regression checks
+
+The journal opens with the latest 500 operations and refreshes that page every
+30 seconds. Loading older operations adds one page and pauses automatic refresh
+to preserve the displayed history. **Refresh full history** explicitly reads all
+pages and replaces the list only after every request succeeds. Reopening the
+journal resumes the recent view. A failed request retains the previous results.
+
+From `apps/frontend`, run `npm ci`, `npx playwright install chromium` and
+`npm test` to run the mounted-card and pagination tests. To use an installed
+Chrome browser, set `PRINTLEDGER_TEST_BROWSER=chrome` before running the tests.
+The PostgreSQL pagination tests run with `RUN_POSTGRES_CONCURRENCY_TESTS=1`
+in the backend unittest suite. Use a disposable PostgreSQL database with
+permission to create a test schema.

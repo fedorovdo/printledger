@@ -414,9 +414,21 @@ def _validate_printer_unique(
         )
 
 
-def list_items(db: Session, model: type[ModelT], offset: int = 0, limit: int = 100) -> list[ModelT]:
-    limit = min(limit, 500)
-    return list(db.scalars(select(model).offset(offset).limit(limit)).all())
+def list_items(
+    db: Session,
+    model: type[ModelT],
+    offset: int = 0,
+    limit: int = 100,
+    after_id: int | None = None,
+) -> list[ModelT]:
+    query = select(model).order_by(model.id).limit(min(limit, 500))
+    if after_id is not None:
+        if offset:
+            raise HTTPException(status_code=422, detail="Use either after_id or offset")
+        query = query.where(model.id > after_id)
+    else:
+        query = query.offset(offset)
+    return list(db.scalars(query).all())
 
 
 def create_item(db: Session, model: type[ModelT], payload: CreateSchemaT) -> ModelT:
@@ -433,9 +445,9 @@ def update_item(db: Session, item: ModelT, payload: UpdateSchemaT) -> ModelT:
 
 @router.get("/organizations", response_model=list[OrganizationRead], tags=["organizations"])
 def get_organizations(
-    offset: int = 0, limit: int = 100, db: Session = Depends(get_db)
+    offset: int = 0, limit: int = 100, db: Session = Depends(get_db), after_id: int | None = None
 ) -> list[Organization]:
-    return list_items(db, Organization, offset, limit)
+    return list_items(db, Organization, offset, limit, after_id)
 
 
 @router.get("/organizations/{item_id}", response_model=OrganizationRead, tags=["organizations"])
@@ -478,9 +490,9 @@ def delete_organization(item_id: int, db: Session = Depends(get_db)) -> dict[str
 
 @router.get("/branches", response_model=list[BranchRead], tags=["branches"])
 def get_branches(
-    offset: int = 0, limit: int = 100, db: Session = Depends(get_db)
+    offset: int = 0, limit: int = 100, db: Session = Depends(get_db), after_id: int | None = None
 ) -> list[Branch]:
-    return list_items(db, Branch, offset, limit)
+    return list_items(db, Branch, offset, limit, after_id)
 
 
 @router.get("/branches/{item_id}", response_model=BranchRead, tags=["branches"])
@@ -521,9 +533,9 @@ def delete_branch(item_id: int, db: Session = Depends(get_db)) -> dict[str, Any]
 
 @router.get("/locations", response_model=list[LocationRead], tags=["locations"])
 def get_locations(
-    offset: int = 0, limit: int = 100, db: Session = Depends(get_db)
+    offset: int = 0, limit: int = 100, db: Session = Depends(get_db), after_id: int | None = None
 ) -> list[Location]:
-    return list_items(db, Location, offset, limit)
+    return list_items(db, Location, offset, limit, after_id)
 
 
 @router.get("/locations/{item_id}", response_model=LocationRead, tags=["locations"])
@@ -598,9 +610,9 @@ def delete_location(item_id: int, db: Session = Depends(get_db)) -> dict[str, An
 
 @router.get("/printer-models", response_model=list[PrinterModelRead], tags=["printer-models"])
 def get_printer_models(
-    offset: int = 0, limit: int = 100, db: Session = Depends(get_db)
+    offset: int = 0, limit: int = 100, db: Session = Depends(get_db), after_id: int | None = None
 ) -> list[PrinterModel]:
-    return list_items(db, PrinterModel, offset, limit)
+    return list_items(db, PrinterModel, offset, limit, after_id)
 
 
 @router.get("/printer-models/{item_id}", response_model=PrinterModelRead, tags=["printer-models"])
@@ -671,9 +683,9 @@ def delete_printer_model(item_id: int, db: Session = Depends(get_db)) -> dict[st
 
 @router.get("/cartridge-models", response_model=list[CartridgeModelRead], tags=["cartridge-models"])
 def get_cartridge_models(
-    offset: int = 0, limit: int = 100, db: Session = Depends(get_db)
+    offset: int = 0, limit: int = 100, db: Session = Depends(get_db), after_id: int | None = None
 ) -> list[CartridgeModel]:
-    return list_items(db, CartridgeModel, offset, limit)
+    return list_items(db, CartridgeModel, offset, limit, after_id)
 
 
 @router.get(
@@ -821,9 +833,9 @@ def delete_cartridge_model(item_id: int, db: Session = Depends(get_db)) -> dict[
 
 @router.get("/printers", response_model=list[PrinterRead], tags=["printers"])
 def get_printers(
-    offset: int = 0, limit: int = 100, db: Session = Depends(get_db)
+    offset: int = 0, limit: int = 100, db: Session = Depends(get_db), after_id: int | None = None
 ) -> list[Printer]:
-    return list_items(db, Printer, offset, limit)
+    return list_items(db, Printer, offset, limit, after_id)
 
 
 @router.get("/printers/{item_id}", response_model=PrinterRead, tags=["printers"])

@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { RefreshButton } from "@/components/RefreshButton";
 import { EmptyRow, Message, PageHeader } from "@/components/Ui";
-import { fetchJson } from "@/lib/api";
+import { fetchAllPages, fetchOperationPage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { dash, formatCartridgeCondition, labelTransaction } from "@/lib/labels";
 import type { CartridgeModel, CartridgeTransaction, Printer } from "@/lib/types";
@@ -17,6 +17,9 @@ export default function OperationsPage() {
   const [printers, setPrinters] = useState<Printer[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const inFlight = useRef(false);
 
   const cartridgeModelName = useMemo(
     () => new Map(cartridgeModels.map((model) => [model.id, model.model_name])),
@@ -27,36 +30,53 @@ export default function OperationsPage() {
     [printers],
   );
 
-  async function loadData() {
+  async function loadData(mode: "recent" | "older" | "all") {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setLoading(true);
     setError(null);
     try {
-      const [operationData, cartridgeData, printerData] = await Promise.all([
-        fetchJson<CartridgeTransaction[]>("/api/cartridge-transactions"),
-        fetchJson<CartridgeModel[]>("/api/cartridge-models"),
-        fetchJson<Printer[]>("/api/printers"),
-      ]);
-      setOperations(operationData);
-      setCartridgeModels(cartridgeData);
-      setPrinters(printerData);
+      let page = await fetchOperationPage(mode === "older" ? operations.at(-1) : undefined);
+      const rows = [...page.rows];
+      while (mode === "all" && page.hasMore) {
+        page = await fetchOperationPage(rows.at(-1));
+        rows.push(...page.rows);
+      }
+
+      if (mode === "all" || rows.some((row) =>
+        !cartridgeModelName.has(row.cartridge_model_id) ||
+        (row.printer_id !== null && !printerName.has(row.printer_id))
+      )) {
+        const [cartridgeData, printerData] = await Promise.all([
+          fetchAllPages<CartridgeModel>("/api/cartridge-models"),
+          fetchAllPages<Printer>("/api/printers"),
+        ]);
+        setCartridgeModels(cartridgeData);
+        setPrinters(printerData);
+      }
+      setOperations(mode === "older" ? [...operations, ...rows] : rows);
+      setHasMore(page.hasMore);
+      setExpanded(mode !== "recent");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
+      inFlight.current = false;
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    void loadData();
+    void loadData("recent");
   }, []);
 
-  useAutoRefresh(loadData, 30_000);
+  // Keep the user's position while browsing older operations.
+  useAutoRefresh(() => loadData("recent"), 30_000, !expanded);
 
   return (
     <section>
       <PageHeader
         title={t.operations}
-        action={<RefreshButton label={t.refresh} loading={loading} onClick={() => void loadData()} />}
+        action={<RefreshButton label={t.refreshAll} loading={loading} onClick={() => void loadData("all")} />}
       />
       <Message loading={loading} error={error} />
       <div className="table-wrap">
@@ -91,6 +111,11 @@ export default function OperationsPage() {
           </tbody>
         </table>
       </div>
+      {hasMore && (
+        <button className="button secondary" disabled={loading} type="button" onClick={() => void loadData("older")}>
+          {t.loadOlder}
+        </button>
+      )}
     </section>
   );
 }

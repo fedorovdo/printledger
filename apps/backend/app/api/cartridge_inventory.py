@@ -3,7 +3,7 @@ from io import BytesIO
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
@@ -123,6 +123,8 @@ def get_cartridge_transactions(
     offset: int = 0,
     limit: int = 100,
     db: Session = Depends(get_db),
+    before_created_at: datetime | None = None,
+    before_id: int | None = None,
 ) -> list[CartridgeInventoryTransaction]:
     query = select(CartridgeInventoryTransaction)
     if cartridge_model_id is not None:
@@ -136,8 +138,23 @@ def get_cartridge_transactions(
     if transaction_type is not None:
         query = query.where(CartridgeInventoryTransaction.transaction_type == transaction_type)
 
-    limit = min(limit, 500)
-    query = query.order_by(CartridgeInventoryTransaction.created_at.desc()).offset(offset).limit(limit)
+    if before_created_at is not None or before_id is not None:
+        if before_created_at is None or before_id is None or offset:
+            raise HTTPException(
+                status_code=422,
+                detail="Use before_created_at and before_id together without offset",
+            )
+        query = query.where(
+            tuple_(CartridgeInventoryTransaction.created_at, CartridgeInventoryTransaction.id)
+            < (before_created_at, before_id)
+        )
+    else:
+        query = query.offset(offset)
+
+    query = query.order_by(
+        CartridgeInventoryTransaction.created_at.desc(),
+        CartridgeInventoryTransaction.id.desc(),
+    ).limit(min(limit, 500))
     return list(db.scalars(query).all())
 
 
@@ -314,7 +331,7 @@ def get_cartridge_model_history(
     query = (
         select(CartridgeInventoryTransaction)
         .where(CartridgeInventoryTransaction.cartridge_model_id == cartridge_model_id)
-        .order_by(CartridgeInventoryTransaction.created_at.desc())
+        .order_by(CartridgeInventoryTransaction.created_at.desc(), CartridgeInventoryTransaction.id.desc())
     )
     return list(db.scalars(query).all())
 
