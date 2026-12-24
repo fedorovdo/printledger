@@ -1,5 +1,6 @@
 import { demoBackupBlob, demoFetch } from "@/lib/demo-data";
 import { demoReadOnlyMessage, isDemoMode } from "@/lib/demoMode";
+import type { CartridgeTransaction } from "@/lib/types";
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "").replace(
   /\/$/,
@@ -177,26 +178,69 @@ export async function postFormData<T>(path: string, formData: FormData): Promise
   return (await response.json()) as T;
 }
 
-export function fetchJson<T>(path: string): Promise<T> {
-  return requestJson<T>(path);
+export function fetchJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return requestJson<T>(path, { signal });
 }
 
-export function postJson<T>(path: string, body: JsonBody): Promise<T> {
+const pageSize = 500;
+
+export async function fetchAllPages<T extends { id: number }>(path: string, signal?: AbortSignal): Promise<T[]> {
+  // Demo endpoints return the full fixture regardless of offset.
+  if (isDemoMode()) {
+    return fetchJson<T[]>(path, signal);
+  }
+
+  const items: T[] = [];
+  const [pathname, query] = path.split("?", 2);
+  const params = new URLSearchParams(query);
+  params.set("limit", String(pageSize));
+  params.delete("offset");
+
+  while (true) {
+    const page = await fetchJson<T[]>(`${pathname}?${params}`, signal);
+    if (page.length && items.length && page[0].id <= items[items.length - 1].id) {
+      throw new Error(`Invalid pagination cursor for ${pathname}`);
+    }
+    items.push(...page);
+    if (page.length < pageSize) {
+      return items;
+    }
+    params.set("after_id", String(page[page.length - 1].id));
+  }
+}
+
+export async function fetchOperationPage(before?: CartridgeTransaction) {
+  const params = new URLSearchParams({ limit: String(pageSize) });
+  if (before) {
+    // Keep the server timestamp verbatim, including sub-millisecond precision.
+    params.set("before_created_at", before.created_at);
+    params.set("before_id", String(before.id));
+  }
+  const rows = await fetchJson<CartridgeTransaction[]>(`/api/cartridge-transactions?${params}`);
+  if (before && rows.some((row) => row.id === before.id)) {
+    throw new Error("Invalid operation history cursor");
+  }
+  return { rows, hasMore: !isDemoMode() && rows.length === pageSize };
+}
+
+export function postJson<T>(path: string, body: JsonBody, signal?: AbortSignal): Promise<T> {
   return requestJson<T>(path, {
     method: "POST",
+    signal,
     body: JSON.stringify(body),
   });
 }
 
-export function patchJson<T>(path: string, body: JsonBody): Promise<T> {
+export function patchJson<T>(path: string, body: JsonBody, signal?: AbortSignal): Promise<T> {
   return requestJson<T>(path, {
     method: "PATCH",
+    signal,
     body: JSON.stringify(body),
   });
 }
 
-export function deleteJson<T>(path: string): Promise<T> {
-  return requestJson<T>(path, { method: "DELETE" });
+export function deleteJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return requestJson<T>(path, { method: "DELETE", signal });
 }
 
 export function compactBody<T extends JsonBody>(body: T): JsonBody {

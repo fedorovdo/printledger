@@ -7,7 +7,7 @@ import { ColumnVisibility } from "@/components/ColumnVisibility";
 import { IconButton } from "@/components/IconButton";
 import { SidePanel } from "@/components/SidePanel";
 import { EmptyRow, Message, PageHeader } from "@/components/Ui";
-import { compactBody, deleteJson, fetchJson, patchJson, postJson } from "@/lib/api";
+import { compactBody, deleteJson, fetchAllPages, patchJson, postJson } from "@/lib/api";
 import { useI18n, type Locale } from "@/lib/i18n";
 import {
   dash,
@@ -271,11 +271,11 @@ export default function PrintersPage() {
     setError(null);
     try {
       const [printerData, modelData, locationData, orgData, branchData] = await Promise.all([
-        fetchJson<Printer[]>("/api/printers?limit=500"),
-        fetchJson<PrinterModel[]>("/api/printer-models?limit=500"),
-        fetchJson<Location[]>("/api/locations?limit=500"),
-        fetchJson<Organization[]>("/api/organizations?limit=500"),
-        fetchJson<Branch[]>("/api/branches?limit=500"),
+        fetchAllPages<Printer>("/api/printers"),
+        fetchAllPages<PrinterModel>("/api/printer-models"),
+        fetchAllPages<Location>("/api/locations"),
+        fetchAllPages<Organization>("/api/organizations"),
+        fetchAllPages<Branch>("/api/branches"),
       ]);
       setPrinters(printerData);
       setPrinterModels(modelData);

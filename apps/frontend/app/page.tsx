@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { RefreshButton } from "@/components/RefreshButton";
 import { EmptyRow, PageHeader, Message } from "@/components/Ui";
-import { fetchJson } from "@/lib/api";
+import { fetchAllPages, fetchJson } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { dash, isActivePrinter, isRepairPrinter } from "@/lib/labels";
 import type { CartridgeModel, CartridgeUsageAnalytics, CartridgeUsageAnalyticsRow, Printer } from "@/lib/types";
@@ -38,8 +38,8 @@ export default function DashboardPage() {
       const [health, db, cartridges, printers, archived] = await Promise.all([
         fetchJson<{ status: string }>("/health"),
         fetchJson<{ database: string }>("/api/db-check"),
-        fetchJson<CartridgeModel[]>("/api/cartridge-models"),
-        fetchJson<Printer[]>("/api/printers"),
+        fetchAllPages<CartridgeModel>("/api/cartridge-models"),
+        fetchAllPages<Printer>("/api/printers"),
         fetchJson<Printer[]>("/api/printers/archived"),
       ]);
       setCartridgeModels(cartridges);

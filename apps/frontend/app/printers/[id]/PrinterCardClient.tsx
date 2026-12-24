@@ -1,12 +1,13 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { EmptyRow, Message, PageHeader } from "@/components/Ui";
-import { ApiError, compactBody, fetchJson, patchJson, postJson } from "@/lib/api";
+import { compactBody, fetchAllPages, fetchJson, patchJson, postJson } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { useEntityCard } from "@/lib/useEntityCard";
 import {
   dash,
   formatArchiveReason,
@@ -42,23 +43,74 @@ import type {
 export default function PrinterCardPage() {
   const params = useParams<{ id: string }>();
   const printerId = Number(params.id);
+  return <PrinterCard key={printerId} printerId={printerId} />;
+}
+
+async function readPrinterCard(printerId: number, signal: AbortSignal) {
+  const [
+    printerData,
+    printerModelData,
+    locationData,
+    orgData,
+    branchData,
+    cartridgeModelData,
+    installedData,
+    cartridgeHistoryData,
+    locationHistoryData,
+    repairData,
+    archiveHistoryData,
+  ] = await Promise.all([
+    fetchJson<Printer>(`/api/printers/${printerId}`, signal),
+    fetchAllPages<PrinterModel>("/api/printer-models", signal),
+    fetchAllPages<Location>("/api/locations", signal),
+    fetchAllPages<Organization>("/api/organizations", signal),
+    fetchAllPages<Branch>("/api/branches", signal),
+    fetchAllPages<CartridgeModel>("/api/cartridge-models", signal),
+    fetchJson<InstalledCartridge[]>(`/api/printers/${printerId}/installed-cartridges`, signal),
+    fetchJson<PrinterCartridgeHistory[]>(`/api/printers/${printerId}/cartridge-history`, signal),
+    fetchJson<PrinterLocationHistory[]>(`/api/printers/${printerId}/location-history`, signal),
+    fetchJson<PrinterRepair[]>(`/api/printers/${printerId}/repairs`, signal),
+    fetchJson<PrinterArchiveHistory[]>(`/api/printers/${printerId}/archive-history`, signal),
+  ]);
+  const compatibleCartridgeModelData = await fetchJson<CartridgeModel[]>(
+    `/api/printer-models/${printerData.printer_model_id}/compatible-cartridge-models`, signal,
+  );
+  const related = [installedData, cartridgeHistoryData, locationHistoryData, repairData, archiveHistoryData];
+  if (related.some((rows) => rows.some((row) => row.printer_id !== printerId))) {
+    throw new Error("Printer ID mismatch");
+  }
+  return {
+    entity: printerData,
+    printerModels: printerModelData,
+    locations: locationData,
+    organizations: orgData,
+    branches: branchData,
+    cartridgeModels: cartridgeModelData,
+    compatibleCartridgeModels: compatibleCartridgeModelData,
+    installed: installedData,
+    cartridgeHistory: cartridgeHistoryData,
+    locationHistory: locationHistoryData,
+    repairs: repairData,
+    archiveHistory: archiveHistoryData,
+  };
+}
+
+function PrinterCard({ printerId }: { printerId: number }) {
   const { locale, t } = useI18n();
-  const [printer, setPrinter] = useState<Printer | null>(null);
-  const [printerModels, setPrinterModels] = useState<PrinterModel[]>([]);
-  const [locations, setLocations] = useState<Location[]>([]);
-  const [organizations, setOrganizations] = useState<Organization[]>([]);
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [cartridgeModels, setCartridgeModels] = useState<CartridgeModel[]>([]);
-  const [compatibleCartridgeModels, setCompatibleCartridgeModels] = useState<CartridgeModel[]>([]);
-  const [installed, setInstalled] = useState<InstalledCartridge[]>([]);
-  const [cartridgeHistory, setCartridgeHistory] = useState<PrinterCartridgeHistory[]>([]);
-  const [locationHistory, setLocationHistory] = useState<PrinterLocationHistory[]>([]);
-  const [repairs, setRepairs] = useState<PrinterRepair[]>([]);
-  const [archiveHistory, setArchiveHistory] = useState<PrinterArchiveHistory[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const { data, loading, saving, ready, canMutate, error, success, submitForm } =
+    useEntityCard(printerId, readPrinterCard);
+  const printer = data?.entity ?? null;
+  const printerModels = data?.printerModels ?? [];
+  const locations = data?.locations ?? [];
+  const organizations = data?.organizations ?? [];
+  const branches = data?.branches ?? [];
+  const cartridgeModels = data?.cartridgeModels ?? [];
+  const compatibleCartridgeModels = data?.compatibleCartridgeModels ?? [];
+  const installed = data?.installed ?? [];
+  const cartridgeHistory = data?.cartridgeHistory ?? [];
+  const locationHistory = data?.locationHistory ?? [];
+  const repairs = data?.repairs ?? [];
+  const archiveHistory = data?.archiveHistory ?? [];
   const [installForm, setInstallForm] = useState({ cartridge_model_id: "", item_condition: "new", slot_name: "Black", color_role: "black", comment: "" });
   const [removeForm, setRemoveForm] = useState({ installed_cartridge_id: "", removal_reason: "", removal_action: "remove_only", comment: "" });
   const [moveForm, setMoveForm] = useState({ to_location_id: "", reason: "", notes: "" });
@@ -142,90 +194,11 @@ export default function PrinterCardPage() {
     [printer, printerModels],
   );
 
-  async function loadData() {
-    setLoading(true);
-    setError(null);
-    try {
-      const [
-        printerData,
-        printerModelData,
-        locationData,
-        orgData,
-        branchData,
-        cartridgeModelData,
-        installedData,
-        cartridgeHistoryData,
-        locationHistoryData,
-        repairData,
-        archiveHistoryData,
-      ] = await Promise.all([
-        fetchJson<Printer>(`/api/printers/${printerId}`),
-        fetchJson<PrinterModel[]>("/api/printer-models"),
-        fetchJson<Location[]>("/api/locations"),
-        fetchJson<Organization[]>("/api/organizations"),
-        fetchJson<Branch[]>("/api/branches"),
-        fetchJson<CartridgeModel[]>("/api/cartridge-models"),
-        fetchJson<InstalledCartridge[]>(`/api/printers/${printerId}/installed-cartridges`),
-        fetchJson<PrinterCartridgeHistory[]>(`/api/printers/${printerId}/cartridge-history`),
-        fetchJson<PrinterLocationHistory[]>(`/api/printers/${printerId}/location-history`),
-        fetchJson<PrinterRepair[]>(`/api/printers/${printerId}/repairs`),
-        fetchJson<PrinterArchiveHistory[]>(`/api/printers/${printerId}/archive-history`),
-      ]);
-      const compatibleCartridgeModelData = await fetchJson<CartridgeModel[]>(
-        `/api/printer-models/${printerData.printer_model_id}/compatible-cartridge-models`,
-      );
-      setPrinter(printerData);
-      setPrinterModels(printerModelData);
-      setLocations(locationData);
-      setOrganizations(orgData);
-      setBranches(branchData);
-      setCartridgeModels(cartridgeModelData);
-      setCompatibleCartridgeModels(compatibleCartridgeModelData);
-      setInstalled(installedData);
-      setCartridgeHistory(cartridgeHistoryData);
-      setLocationHistory(locationHistoryData);
-      setRepairs(repairData);
-      setArchiveHistory(archiveHistoryData);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void loadData();
-  }, [printerId]);
-
-  async function submitForm(
-    event: FormEvent,
-    action: () => Promise<void>,
-    message: string,
-  ) {
-    event.preventDefault();
-    setSaving(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      await action();
-      setSuccess(message);
-      await loadData();
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message || (err.status === 409 ? t.slotConflict : "Unknown error"));
-      } else {
-        setError(err instanceof Error ? err.message : "Unknown error");
-      }
-    } finally {
-      setSaving(false);
-    }
-  }
-
   const printerModel = printer ? printerModelById.get(printer.printer_model_id) : null;
   const isLifecycleLocked = printer ? isArchivedPrinter(printer) : false;
 
   function startEditPrinter() {
-    if (!printer) {
+    if (!canMutate || !printer) {
       return;
     }
     setPrinterEditForm({
@@ -237,8 +210,6 @@ export default function PrinterCardPage() {
       notes: printer.notes ?? "",
     });
     setIsEditingPrinter(true);
-    setError(null);
-    setSuccess(null);
   }
 
   function cancelEditPrinter() {
@@ -260,7 +231,7 @@ export default function PrinterCardPage() {
         action={
           <div className="page-actions">
             {printer && !isLifecycleLocked && (
-              <button className="button secondary" onClick={startEditPrinter} type="button">{t.edit}</button>
+              <button className="button secondary" disabled={!canMutate} onClick={startEditPrinter} type="button">{t.edit}</button>
             )}
             <Link className="button secondary" href="/printers">{t.back}</Link>
           </div>
@@ -306,8 +277,11 @@ export default function PrinterCardPage() {
       {isLifecycleLocked && <Message info={t.archivedPrinterActionsDisabled} />}
       {isLifecycleLocked && <Message info={t.archivedPrinterEditDisabled} />}
 
-      {isEditingPrinter && printer && (
-        <form className="panel wide" onSubmit={(event) => submitForm(event, async () => {
+      {ready && isEditingPrinter && printer && (
+        <form className="panel wide" onSubmit={(event) => submitForm(event, async (signal) => {
+          if (!selectablePrinterModels.some((item) => item.id === Number(printerEditForm.printer_model_id))) {
+            throw new Error(t.invalidSelection);
+          }
           await patchJson<Printer>(`/api/printers/${printer.id}`, {
             printer_model_id: Number(printerEditForm.printer_model_id),
             serial_number: printerEditForm.serial_number || null,
@@ -315,7 +289,7 @@ export default function PrinterCardPage() {
             ip_address: printerEditForm.ip_address || null,
             mac_address: printerEditForm.mac_address || null,
             notes: printerEditForm.notes || null,
-          });
+          }, signal);
           cancelEditPrinter();
         }, t.printerUpdated)}>
           <h2>{t.editPrinter}</h2>
@@ -333,8 +307,11 @@ export default function PrinterCardPage() {
         </form>
       )}
 
-      <div className="form-grid three">
-        <form className="panel" onSubmit={(event) => submitForm(event, async () => {
+      {ready && <div className="form-grid three">
+        <form className="panel" onSubmit={(event) => submitForm(event, async (signal) => {
+          if (!selectableInstallCartridgeModels.some((item) => item.id === Number(installForm.cartridge_model_id))) {
+            throw new Error(t.invalidSelection);
+          }
           await postJson("/api/cartridge-transactions/install", compactBody({
             cartridge_model_id: Number(installForm.cartridge_model_id),
             printer_id: printerId,
@@ -343,7 +320,7 @@ export default function PrinterCardPage() {
             slot_name: installForm.slot_name,
             color_role: installForm.color_role,
             comment: installForm.comment,
-          }));
+          }), signal);
           setInstallForm({ cartridge_model_id: "", item_condition: "new", slot_name: "Black", color_role: "black", comment: "" });
         }, t.cartridgeInstalled)}>
           <h2>{t.installCartridge}</h2>
@@ -360,13 +337,16 @@ export default function PrinterCardPage() {
           <button className="button" disabled={saving || isLifecycleLocked} type="submit">{t.save}</button>
         </form>
 
-        <form className="panel" onSubmit={(event) => submitForm(event, async () => {
+        <form className="panel" onSubmit={(event) => submitForm(event, async (signal) => {
+          if (!installed.some((item) => item.id === Number(removeForm.installed_cartridge_id))) {
+            throw new Error(t.invalidSelection);
+          }
           await postJson("/api/cartridge-transactions/remove", compactBody({
             installed_cartridge_id: Number(removeForm.installed_cartridge_id),
             removal_reason: removeForm.removal_reason,
             comment: removeForm.comment,
             ...removeActionFlags(removeForm.removal_action),
-          }));
+          }), signal);
           setRemoveForm({ installed_cartridge_id: "", removal_reason: "", removal_action: "remove_only", comment: "" });
         }, t.cartridgeRemoved)}>
           <h2>{t.removeCartridge}</h2>
@@ -377,12 +357,15 @@ export default function PrinterCardPage() {
           <button className="button" disabled={saving} type="submit">{t.save}</button>
         </form>
 
-        <form className="panel" onSubmit={(event) => submitForm(event, async () => {
+        <form className="panel" onSubmit={(event) => submitForm(event, async (signal) => {
+          if (!activeLocations.some((item) => item.id === Number(moveForm.to_location_id))) {
+            throw new Error(t.invalidSelection);
+          }
           await postJson(`/api/printers/${printerId}/move`, compactBody({
             to_location_id: Number(moveForm.to_location_id),
             reason: moveForm.reason,
             notes: moveForm.notes,
-          }));
+          }), signal);
           setMoveForm({ to_location_id: "", reason: "", notes: "" });
         }, t.printerMoved)}>
           <h2>{t.movePrinter}</h2>
@@ -392,8 +375,8 @@ export default function PrinterCardPage() {
           <button className="button" disabled={saving || isLifecycleLocked} type="submit">{t.save}</button>
         </form>
 
-        <form className="panel" onSubmit={(event) => submitForm(event, async () => {
-          await postJson(`/api/printers/${printerId}/repairs`, compactBody(repairForm));
+        <form className="panel" onSubmit={(event) => submitForm(event, async (signal) => {
+          await postJson(`/api/printers/${printerId}/repairs`, compactBody(repairForm), signal);
           setRepairForm({ service_company: "", reason: "", notes: "" });
         }, t.repairSent)}>
           <h2>{t.sendToRepair}</h2>
@@ -403,12 +386,15 @@ export default function PrinterCardPage() {
           <button className="button" disabled={saving || isLifecycleLocked} type="submit">{t.save}</button>
         </form>
 
-        <form className="panel" onSubmit={(event) => submitForm(event, async () => {
+        <form className="panel" onSubmit={(event) => submitForm(event, async (signal) => {
+          if (!repairs.some((item) => item.id === Number(returnForm.repair_id))) {
+            throw new Error(t.invalidSelection);
+          }
           await patchJson(`/api/printer-repairs/${returnForm.repair_id}`, compactBody({
             repair_status: "returned",
             result: returnForm.result,
             notes: returnForm.notes,
-          }));
+          }), signal);
           setReturnForm({ repair_id: "", result: "", notes: "" });
         }, t.repairReturned)}>
           <h2>{t.returnFromRepair}</h2>
@@ -418,8 +404,8 @@ export default function PrinterCardPage() {
           <button className="button" disabled={saving} type="submit">{t.save}</button>
         </form>
 
-        <form className="panel" onSubmit={(event) => submitForm(event, async () => {
-          await postJson(`/api/printers/${printerId}/archive`, compactBody(archiveForm));
+        <form className="panel" onSubmit={(event) => submitForm(event, async (signal) => {
+          await postJson(`/api/printers/${printerId}/archive`, compactBody(archiveForm), signal);
           setArchiveForm({ archive_reason: "archived", comment: "" });
         }, t.printerArchived)}>
           <h2>{t.archivePrinter}</h2>
@@ -427,7 +413,7 @@ export default function PrinterCardPage() {
           <label>{t.comment}<textarea value={archiveForm.comment} onChange={(e) => setArchiveForm({ ...archiveForm, comment: e.target.value })} /></label>
           <button className="button" disabled={saving} type="submit">{t.save}</button>
         </form>
-      </div>
+      </div>}
 
       <InstalledTable items={installed} cartridgeModelName={cartridgeModelName} />
       <CartridgeHistoryTable items={cartridgeHistory} cartridgeModelName={cartridgeModelName} />

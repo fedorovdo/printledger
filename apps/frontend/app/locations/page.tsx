@@ -6,7 +6,7 @@ import { ColumnVisibility } from "@/components/ColumnVisibility";
 import { IconButton } from "@/components/IconButton";
 import { SidePanel } from "@/components/SidePanel";
 import { EmptyRow, Message, PageHeader } from "@/components/Ui";
-import { compactBody, deleteJson, fetchJson, patchJson, postJson } from "@/lib/api";
+import { compactBody, deleteJson, fetchAllPages, patchJson, postJson } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { dash, formatLocationDescription } from "@/lib/labels";
 import { loadVisibleColumns, saveVisibleColumns, type VisibleColumns } from "@/lib/tablePrefs";
@@ -142,9 +142,9 @@ export default function LocationsPage() {
     setError(null);
     try {
       const [orgData, branchData, locationData] = await Promise.all([
-        fetchJson<Organization[]>("/api/organizations?limit=500"),
-        fetchJson<Branch[]>("/api/branches?limit=500"),
-        fetchJson<Location[]>("/api/locations?limit=500"),
+        fetchAllPages<Organization>("/api/organizations"),
+        fetchAllPages<Branch>("/api/branches"),
+        fetchAllPages<Location>("/api/locations"),
       ]);
       setOrganizations(orgData);
       setBranches(branchData);
